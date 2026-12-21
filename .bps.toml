@@ -1,0 +1,3 @@
+target_file = "futures_signal_ledger.py"
+test_file = "evals/test_futures_strategy.py"
+model = "mlx-community/Qwen2.5-Coder-7B-Instruct-4bit"
