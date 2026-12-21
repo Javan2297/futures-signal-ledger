@@ -1,0 +1,56 @@
+name: DeepEval
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - futures_signal_ledger.py
+      - 'evals/**'
+      - .github/workflows/deepeval.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deepeval-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deterministic-eval:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Check for the eval suite
+        id: suite
+        shell: bash
+        run: |
+          if [[ -f evals/test_futures_strategy.py ]]; then
+            echo 'present=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'present=false' >> "$GITHUB_OUTPUT"
+            echo '::notice::No eval suite is present; skipping DeepEval.'
+          fi
+      - name: Set up Python
+        if: steps.suite.outputs.present == 'true'
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.12'
+      - name: Install pinned eval tools
+        if: steps.suite.outputs.present == 'true'
+        shell: bash
+        run: |
+          python -m venv "$RUNNER_TEMP/deepeval-venv"
+          "$RUNNER_TEMP/deepeval-venv/bin/python" -m pip install --disable-pip-version-check 'deepeval==4.3.7' 'pytest==8.4.2'
+      - name: Score synthetic cases without network or API credentials
+        if: steps.suite.outputs.present == 'true'
+        shell: bash
+        run: |
+          eval_home=$(mktemp -d)
+          sudo unshare --net --setgid "$(id -g)" --setuid "$(id -u)" -- \
+            env -i "HOME=$eval_home" "PATH=$RUNNER_TEMP/deepeval-venv/bin:/usr/bin:/bin" \
+            "PYTHONPATH=$GITHUB_WORKSPACE" DEEPEVAL_TELEMETRY_OPT_OUT=1 OTEL_TRACES_SAMPLER=always_on \
+            "$RUNNER_TEMP/deepeval-venv/bin/deepeval" test run evals/test_futures_strategy.py
